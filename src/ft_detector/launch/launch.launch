@@ -19,6 +19,13 @@
     <param name= "ft_T_topic" value= "/ft/track"/>
     </node>
 
+
+    <node pkg="ft_selector" type="test03" name="ft_selector_node" output="screen">
+    <param name="image_transport" value="compressed" />
+    <param name= "ft_P_topic" value= "/ft/detection_test"/>
+    <param name= "ft_S_topic" value= "/hk_camera/image_raw"/>
+    </node>
+
 frame
     <node pkg="rqt_image_view" type="rqt_image_view" name="rqt_image_view" 
     args="/ft/debug/image" output="screen" />

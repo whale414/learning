@@ -74,7 +74,7 @@ ft_detector_node:
   #y轴偏离
   vertical_distance_Top: 20.0
 
-  rate_light_small_Top: 3.5
+  rate_light_small_Top: 3.4
 
   Light_WIDTH_small: 0.135
   Light_WIDTH_large: 0.230
