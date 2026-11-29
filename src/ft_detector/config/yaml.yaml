@@ -94,8 +94,8 @@ ft_tracker_node:
 
   T: 0.1
 
-  gate: 0.5
+  gate: 0.4
 
-  lost_timeout: 0.4
+  lost_timeout: 0.5
 
   MAX_TRAIL: 800
