@@ -1,6 +1,8 @@
 #include"ft_detector/armor.h"
 #include"ft_detector/all.h"
 #include"ft_detector/ftConfig.h"
+#include"ft_selector/selector.h"
+#include"ft_selector/x_y.h"
 
 #include"ros/ros.h"
 #include"image_transport/image_transport.h"
@@ -35,12 +37,14 @@
 #include<dynamic_reconfigure/server.h>
 
 
+
 class ImageConverter{
     private:
     ros::NodeHandle nh_;
     std::string value;
 
     image_transport::ImageTransport it_;
+    char word;
     
     image_transport::Subscriber image_sub;
     ros::Subscriber info_sub;
@@ -49,6 +53,16 @@ class ImageConverter{
     // image_transport::Publisher contours_pub;
     ros::Publisher ft_pub;
     ros::Publisher image_ft_pub;
+
+    ros::Subscriber selector_ft_sub;
+    std::string selector_ft_topic;
+
+    struct PnpPoints{
+        ft_selector::x_y TL,TR,BR,BL;
+    };
+
+
+    
 
     double fx ,fy , cx , cy ,img_height ,img_width;
     cv::Mat K;
@@ -68,6 +82,7 @@ class ImageConverter{
         cv::Mat tvec;
         int armor_id;
     };
+
     std::vector<ArmorResult> results;
 
     std::map<int, ros::Time> last_published_stamp_;//上一次发布时间的变量
@@ -136,11 +151,23 @@ class ImageConverter{
     void CameraCallback(const sensor_msgs::CameraInfo& msg);
     void dyCallback(ft_detector::ftConfig &config,uint32_t level);
     void poseCallback (const Eigen::Quaterniond &q , const cv::Mat& tvec ,ros::Time stamp,int index);
-
+    void selectorCallback(const ft_selector::selector::ConstPtr& msg);
     dynamic_reconfigure::Server<ft_detector::ftConfig>* server_;
 
+    //test03
+    PnpPoints pnp;
+    std::vector<PnpPoints> pnplist;
+    std::vector <cv::Point3d> object_points;
+    cv::Mat rvec,tvec;
+    bool solvepnp =false;
 
     public:
+    std::vector<cv::Point2d> img_points{
+    {pnp.TL.x, pnp.TL.y},
+    {pnp.TR.x, pnp.TR.y},
+    {pnp.BR.x, pnp.BR.y},
+    {pnp.BL.x, pnp.BL.y}
+};
     ImageConverter(ros::NodeHandle& nh):nh_("~"),it_(nh_){
         //读
         std::string file_path = ros::package::getPath("ft_detector") + "/config/yaml.yaml";
@@ -156,7 +183,9 @@ class ImageConverter{
     std::string image_ft_topic = det["image_ft_topic"].as<std::string>();
     std::string ft_topic = det["ft_topic"].as<std::string>();
 
+
     queue_size = det["queue_size"].as<int>();
+    word = det["word"].as<char>();
 
     Light_red1_top_H = det["Light_red1"]["top_H"].as<int>();
     Light_red1_bottom_H = det["Light_red1"]["bottom_H"].as<int>();
@@ -231,9 +260,11 @@ class ImageConverter{
         nh_.param<std::string>("image_ft_topic",image_ft_topic,"/ft/debug/image");
         // nh_.param<std::string>("mark_topic",mark_topic,"/ft/debug/mask_image");
         // nh_.param<std::string>("contours_topic",contours_topic,"/ft/debug/contours_image");
+        nh_.param<std::string>("selector_ft_topic",selector_ft_topic,"/ft/select");
 
         image_sub = it_.subscribe(image_topic,queue_size,&ImageConverter::ImageCallback,this);
         info_sub = nh_.subscribe(info_topic,queue_size,&ImageConverter::CameraCallback,this);
+        selector_ft_sub = nh_.subscribe(selector_ft_topic,queue_size,&ImageConverter::selectorCallback,this);
 
 
         image_pub = it_.advertise(pub_topic,queue_size);
@@ -246,6 +277,27 @@ class ImageConverter{
     }
 
 };   
+
+    void ImageConverter::selectorCallback(const ft_selector::selector::ConstPtr& msg){
+        
+        for(size_t i =0;i< msg->TL.size();i++){
+            pnp.TL.x = msg->TL[i].x;
+            pnp.TL.y = msg->TL[i].y;
+
+            pnp.TR.x = msg->TR[i].x;
+            pnp.TR.y = msg->TR[i].y;
+
+            pnp.BR.x = msg->BR[i].x;
+            pnp.BR.y = msg->BR[i].y;
+
+            pnp.BL.x = msg->BL[i].x;
+            pnp.BL.y = msg->BL[i].y;
+            pnplist.push_back(pnp);
+        }
+    }
+
+
+
     void ImageConverter::dyCallback(ft_detector::ftConfig &dyconfig,uint32_t level){
         Light_red1_top_H = dyconfig.Light_red1_top_H;
         Light_red1_bottom_H = dyconfig.Light_red1_bottom_H;
@@ -434,6 +486,7 @@ class ImageConverter{
         //一开始用split拆分，会发现很容易受环境的影响，后面改成提取mask但是单通道无法直接转换
 cv::Mat result_img_1 = img.clone();
 cv::Mat copy = mask_final.clone();
+
 // 1. 确保 mask 是单通道
 if (copy.channels() != 1) {
     cv::cvtColor(copy, copy, cv::COLOR_BGR2GRAY);
@@ -703,15 +756,15 @@ else {
 
                         }
 
-
-                std::vector<cv::Point2d> img_points{
-                    ban_vertices[TL],
-                    ban_vertices[TR],
-                    ban_vertices[BR],
-                    ban_vertices[BL]
-                };
-
                 
+            if(word == 'a'){
+                img_points={
+                    {ban_vertices[TL].x,ban_vertices[TL].y},
+                    {ban_vertices[TR].x,ban_vertices[TR].y},
+                    {ban_vertices[BR].x,ban_vertices[BR].y},
+                    {ban_vertices[BL].x,ban_vertices[BL].y}
+                };
+            }                
   
                         double Light_WIDTH ;
                         double Light_HEIGHT;
@@ -751,17 +804,14 @@ bool local_camera_info = false;
                     //pnp 位姿解算
 
 
-                    std::vector <cv::Point3d> object_points{//板子四个点
+                    object_points = {//板子四个点
                         {-Light_WIDTH/2,-Light_HEIGHT/2,0},
                         {Light_WIDTH/2,-Light_HEIGHT/2,0},
                         {Light_WIDTH/2,Light_HEIGHT/2,0},
                         {-Light_WIDTH/2,Light_HEIGHT/2,0}
                     };
-                    
 
-                    cv::Mat rvec,tvec;
-                    bool solvepnp =false;
-
+                          
                     if(local_camera_info){
                         solvepnp = cv::solvePnP(object_points,img_points,local_K,local_D,rvec,tvec,false,cv::SOLVEPNP_IPPE);
 
@@ -830,6 +880,76 @@ bool local_camera_info = false;
 
             
 }
+
+if(word == 'b'){
+    cv::Mat local_K = K.clone();
+    cv::Mat local_D = D.clone();
+    bool local_camera_info = false;
+
+
+for(size_t k =0;k<pnplist.size();k++){
+    img_points={
+        {pnplist[k].TL.x,pnplist[k].TL.y},
+        {pnplist[k].TR.x,pnplist[k].TR.y},
+        {pnplist[k].BR.x,pnplist[k].BR.y},
+        {pnplist[k].BL.x,pnplist[k].BL.y}
+        };
+
+    if(local_camera_info){
+        solvepnp = cv::solvePnP(object_points,img_points,local_K,local_D,rvec,tvec,false,cv::SOLVEPNP_IPPE);
+        
+        // 【关键】只有PnP成功才继续后续逻辑，否则直接跳过当前装甲板
+    if(!solvepnp || rvec.empty() || tvec.empty() || tvec.total() != 3){
+        ROS_WARN_THROTTLE(1.0, "PnP solve failed, skip this armor");
+        continue;
+    }
+
+    cv::Mat R;
+    cv::Rodrigues(rvec,R);
+
+    // 过滤旋转矩阵中的NaN值，避免生成无效四元数
+    if(cv::countNonZero(R != R) > 0){
+        ROS_WARN_THROTTLE(1.0, "Rotation matrix contains NaN, skip this armor");
+        continue;
+    }
+
+    cv::Point2f center_points_b;
+    for(int q = 0;q<4;q++){
+    center_points_b.x += img_points[q].x; 
+    center_points_b.y += img_points[q].y;
+    }
+    center_points_b.x = center_points_b.x/4;
+    center_points_b.y = center_points_b.y/4;
+
+    for(int i = 0 ;i<4;i++){
+        cv::line(result_img,img_points[i],img_points[(i+1)%4],cv::Scalar(0,255,0));
+    }
+
+    sensor_msgs::ImagePtr msg_img;
+    cv::Mat debug_img = result_img.clone();
+    msg_img = cv_bridge::CvImage(msg -> header,"bgr8",debug_img).toImageMsg();
+    image_ft_pub.publish(msg_img);
+
+            Eigen::Quaterniond q = matToQuat(R);
+            q.normalized();//只做一次归一化
+
+            ImageConverter::ArmorResult res;
+            res.x_center = center_points_b.x;
+            res.q = q; 
+            res.tvec = tvec.clone();
+            res.armor_id = k;
+
+            results.push_back(res);
+        
+        }  
+        else
+        break;   
+    
+    }
+}
+
+
+
 
     ft_detector::all all1_msg;
     all1_msg.header.stamp = msg -> header.stamp;

@@ -26,6 +26,7 @@ find_package(catkin REQUIRED COMPONENTS
   tf2_ros
 
   message_generation
+  ft_selector
 )
 
 ## System dependencies are found with CMake's conventions

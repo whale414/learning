@@ -8,6 +8,8 @@
     <param name="info_topic" value="/hk_camera/camera_info"/>
     <param name="image_ft_topic" value="/ft/debug/image"/>
     <param name="ft_topic" value="/ft/detection"/>
+    <param name="selector_ft_topic" value="/ft/select"/>
+
     <param name="frame_id" value="camera_optical_frame"/>//统一
     </node>
 
@@ -24,6 +26,7 @@
     <param name="image_transport" value="compressed" />
     <param name= "ft_P_topic" value= "/ft/detection_test"/>
     <param name= "ft_S_topic" value= "/hk_camera/image_raw"/>
+    <param name= "ft_O_topic" value= "/ft/select"/>
     </node>
 
 frame

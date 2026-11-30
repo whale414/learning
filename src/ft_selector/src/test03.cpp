@@ -3,8 +3,7 @@
 #include "ft_detector/all.h"
 #include"ft_detector/armor.h"
 #include "ros/ros.h"
-#include "ft_detector/all.h"
-#include "ft_detector/armor.h"
+
 #include<iostream>
 #include <algorithm>
 #include <array>
@@ -14,6 +13,10 @@
 #include <string>
 #include <vector>
 #include"image_transport/image_transport.h"
+
+
+#include "ft_selector/selector.h"
+#include "ft_selector/x_y.h"
 
 #include"cv_bridge/cv_bridge.h"
 
@@ -52,7 +55,7 @@ const float number_thresh = 0.25f;
 const float all_cs_thresh = 0.45f;
 
 
-class Selecter{
+class Selector{
 private:
 
 ros::NodeHandle nh_;
@@ -65,11 +68,14 @@ image_transport::ImageTransport it_;
   
 
 
- image_transport::Publisher ft_pub;
- std::string ft_P_topic;
+ //image_transport::Publisher ft_pub;
+ //std::string ft_P_topic;
 
  image_transport::Subscriber ft_sub;
  std::string ft_S_topic;
+
+ ros::Publisher ft_O_pub;
+ std::string ft_O_topic;
 
 
 LetterboxInfo preprocess(const cv::Mat& img, std::vector<float>& input_blob);
@@ -81,8 +87,9 @@ std::vector<ArmorDetection> all(std::vector<ArmorDetection> dets);
 void mainCallback(const sensor_msgs::ImageConstPtr& msg);
 //void mainCallback();
 
+
 public:
-    Selecter(ros::NodeHandle& nh): nh_("~"),it_(nh_),
+    Selector(ros::NodeHandle& nh): nh_("~"),it_(nh_),
 
     // 初始化 ORT
     env(ORT_LOGGING_LEVEL_WARNING, "ArmorDet"),
@@ -90,14 +97,16 @@ public:
     mem_info(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
     {
         
-     nh_.param<std::string>("ft_S_sub",ft_S_topic,"/hk_camera/image_raw");
-     nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/detection_test");
+     nh_.param<std::string>("ft_S_topic",ft_S_topic,"/hk_camera/image_raw");
+     //nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/detection_test");
+     nh_.param<std::string>("ft_O_topic",ft_O_topic,"/ft/select");
 
     Ort::SessionOptions opts;
     session = Ort::Session(env,"/root/vision/learning/src/ft_selector/model/armor.onnx",opts);
 
-     ft_sub = it_.subscribe(ft_S_topic,1,&Selecter::mainCallback,this,image_transport::TransportHints("compressed"));
-     ft_pub = it_.advertise(ft_P_topic,1);
+     ft_sub = it_.subscribe(ft_S_topic,1,&Selector::mainCallback,this,image_transport::TransportHints("compressed"));
+     ft_O_pub = nh_.advertise<ft_selector::selector>(ft_O_topic,1);
+     //ft_pub = it_.advertise(ft_P_topic,1);
     }
 
 
@@ -109,7 +118,7 @@ public:
 
 
 //预处理
-LetterboxInfo Selecter::preprocess(const cv::Mat& img, std::vector<float>& input_blob) {
+LetterboxInfo Selector::preprocess(const cv::Mat& img, std::vector<float>& input_blob) {
     LetterboxInfo lb{};
     //原图
     lb.orig_w = img.cols;
@@ -145,9 +154,9 @@ LetterboxInfo Selecter::preprocess(const cv::Mat& img, std::vector<float>& input
     input_blob.resize(kInputSize);
     const int plane = kInH * kInW;
     std::vector<cv::Mat> chw(kInC);
-    for (int c = 0; c < kInC; ++c) {
+    for (int c = 0; c < kInC; c++) {
         chw[c] = cv::Mat(kInH, kInW, CV_32F,
-                         input_blob.data() + static_cast<size_t>(c) * plane);
+        input_blob.data() + static_cast<size_t>(c) * plane);
     }
     cv::split(rgb, chw);
     return lb;
@@ -156,7 +165,7 @@ LetterboxInfo Selecter::preprocess(const cv::Mat& img, std::vector<float>& input
 
 
 // 推理 
-std::vector<float> Selecter::runInference(Ort::Session& session, Ort::MemoryInfo& mem_info,const std::vector<float>& input_blob) {
+std::vector<float> Selector::runInference(Ort::Session& session, Ort::MemoryInfo& mem_info,const std::vector<float>& input_blob) {
 //输入
     std::array<int64_t, 4> input_shape{1, kInC, kInH, kInW};
 
@@ -183,7 +192,7 @@ std::vector<float> Selecter::runInference(Ort::Session& session, Ort::MemoryInfo
 
 
 //解码
-std::vector<ArmorDetection> Selecter::decode(const std::vector<float>& out,const LetterboxInfo& lb,const cv::Size& orig_size) {
+std::vector<ArmorDetection> Selector::decode(const std::vector<float>& out,const LetterboxInfo& lb,const cv::Size& orig_size) {
 
     std::vector<ArmorDetection> dets;
     //预先分配
@@ -233,6 +242,8 @@ std::vector<ArmorDetection> Selecter::decode(const std::vector<float>& out,const
 
 
 
+
+
 //把模型打回去
 auto to_orig = [&](const cv::Point2f& pt) {
             float x = (pt.x - lb.pad_x) / lb.scale;
@@ -260,7 +271,7 @@ auto to_orig = [&](const cv::Point2f& pt) {
 
 
 // NMS，筛好框
-cv::Rect2f Selecter::boundingRect(const std::array<cv::Point2f, 4>& pts) {
+cv::Rect2f Selector::boundingRect(const std::array<cv::Point2f, 4>& pts) {
 
     float min_x = pts[0].x;
     float max_x = pts[0].x;
@@ -280,7 +291,7 @@ cv::Rect2f Selecter::boundingRect(const std::array<cv::Point2f, 4>& pts) {
 
 
 //交并比例，把重叠的扔了
-float Selecter::iou(const cv::Rect2f& a, const cv::Rect2f& b) {
+float Selector::iou(const cv::Rect2f& a, const cv::Rect2f& b) {
     const float inter = (a & b).area();//交
     const float uni = a.area() + b.area() - inter;//全
     //1：完全，0：不
@@ -292,7 +303,7 @@ float Selecter::iou(const cv::Rect2f& a, const cv::Rect2f& b) {
 
 
 
-std::vector<ArmorDetection> Selecter::all(std::vector<ArmorDetection> dets) {
+std::vector<ArmorDetection> Selector::all(std::vector<ArmorDetection> dets) {
 
     std::vector<cv::Rect2f> boxes(dets.size());
     std::vector<float> scores(dets.size());
@@ -333,7 +344,8 @@ std::vector<ArmorDetection> Selecter::all(std::vector<ArmorDetection> dets) {
 }
 
 
-void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
+
+void Selector::mainCallback(const sensor_msgs::ImageConstPtr& msg){
 //void Selecter::mainCallback(){
      cv_bridge::CvImageConstPtr cv_ptr;
      try{
@@ -368,7 +380,36 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
     // NMS去重
     dets = all(std::move(dets));
 
+    //发消息
+    ft_selector::selector sum_msg;
+   
+    sum_msg.header.stamp = msg -> header.stamp;
 
+    for(int i =0;i<dets.size();i++){
+      
+        ft_selector::x_y TL;
+        ft_selector::x_y TR;
+        ft_selector::x_y BR;
+        ft_selector::x_y BL;
+
+        TL.x = dets[i].corners_pnp[0].x;
+        TL.y = dets[i].corners_pnp[0].y;
+        sum_msg.TL.push_back(TL);
+
+        TR.x = dets[i].corners_pnp[1].x;
+        TR.y = dets[i].corners_pnp[1].y;
+        sum_msg.TR.push_back(TR);
+
+        BR.x = dets[i].corners_pnp[2].x;
+        BR.y = dets[i].corners_pnp[2].y;
+        sum_msg.BR.push_back(BR);
+
+        BL.x = dets[i].corners_pnp[3].x;
+        BL.y = dets[i].corners_pnp[3].y;
+        sum_msg.BL.push_back(BL);
+    }
+    ft_O_pub.publish(sum_msg);
+    
     // for(int i = 0;i< dets.size();i++){
     // ArmorDetection ooot ;
     // ooot.color_id = dets[i].color_id;
@@ -394,11 +435,11 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
 
         
     }
-     cv_bridge::CvImage out_img;
-     out_img.header = msg->header;
-     out_img.encoding = sensor_msgs::image_encodings::BGR8;
-     out_img.image = img.clone();
-     ft_pub.publish(out_img.toImageMsg());
+    //  cv_bridge::CvImage out_img;
+    //  out_img.header = msg->header;
+    //  out_img.encoding = sensor_msgs::image_encodings::BGR8;
+    //  out_img.image = img.clone();
+    //  ft_pub.publish(out_img.toImageMsg());
     // cv::imwrite("/root/vision/learning/src/ft_selector/image/result.jpg",img);
   
 }
@@ -410,7 +451,7 @@ int main(int argc, char** argv){
     ros::init(argc, argv, "ft_selector_node");
 
     ros::NodeHandle nh("~");
-    Selecter ic(nh);
+    Selector ic(nh);
 
     //ic.run();
     ros::spin();

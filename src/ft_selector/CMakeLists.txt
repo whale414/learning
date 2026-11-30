@@ -16,7 +16,7 @@ find_package(catkin REQUIRED COMPONENTS
   roscpp
   rospy
   std_msgs
-  ft_detector
+  message_generation 
   cv_bridge
   image_transport
 )
@@ -75,17 +75,19 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 # )
 
 ## Generate actions in the 'action' folder
-# add_action_files(
-#   FILES
+add_message_files(
+   FILES
+   selector.msg
+   x_y.msg
 #   Action1.action
 #   Action2.action
-# )
+ )
 
 ## Generate added messages and services with any dependencies listed here
-# generate_messages(
-#   DEPENDENCIES
-#   std_msgs
-# )
+ generate_messages(
+   DEPENDENCIES
+   std_msgs
+ )
 
 ################################################
 ## Declare ROS dynamic reconfigure parameters ##
@@ -119,7 +121,7 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 catkin_package(
 #  INCLUDE_DIRS include
 #  LIBRARIES ft_selector
-  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge
+  CATKIN_DEPENDS roscpp rospy std_msgs  image_transport cv_bridge message_runtime
 #  DEPENDS system_lib
 )
 

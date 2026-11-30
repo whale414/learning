@@ -142,9 +142,9 @@ public:
         YAML::Node config = YAML::LoadFile(file_path);
 
     //nh_.param<std::string>("info_topic",info_topic,"/hk_camera/camera_info");
-    nh_.param<std::string>("ft_pub",ft_P_topic,"/ft/debug/marker");
-    nh_.param<std::string>("ft_sub",ft_S_topic,"/ft/detection");
-    nh_.param<std::string>("track_pub",ft_T_topic,"/ft/track");
+    nh_.param<std::string>("ft_P_topic",ft_P_topic,"/ft/debug/marker");
+    nh_.param<std::string>("ft_S_topic",ft_S_topic,"/ft/detection");
+    nh_.param<std::string>("ft_T_topic",ft_T_topic,"/ft/track");
 
     /*
   Q: 0.01

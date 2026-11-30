@@ -75,6 +75,7 @@
   <build_export_depend>rosbag</build_export_depend>
   <build_export_depend>tf2_ros</build_export_depend>
   <build_export_depend>geometry_msgs</build_export_depend>
+   <build_export_depend>ft_selector</build_export_depend>
 
   <build_depend>message_generation</build_depend>
 
@@ -91,6 +92,7 @@
   <exec_depend>rosbag</exec_depend>
    <exec_depend>tf2_ros</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>ft_selector</exec_depend>
 
   <exec_depend>message_runtime</exec_depend>
 
