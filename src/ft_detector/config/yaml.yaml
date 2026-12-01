@@ -55,7 +55,7 @@ ft_detector_node:
   solidity_top: 0.8
 
   Light_area_top: 900.0
-  Light_area_Bottom: 70.0
+  Light_area_Bottom: 100.0
 
   width_min: 0.1
   height_min: 0.1
@@ -72,7 +72,7 @@ ft_detector_node:
   dis_angle_Top: 3
 
   #y轴偏离
-  vertical_distance_Top: 25.0
+  vertical_distance_Top: 20.0
 
   rate_light_small_Top: 3.5
 

@@ -1,6 +1,6 @@
 # Vision 视觉目标识别与追踪系统
 
-基于 ROS1 框架，实现相机图像接入、装甲板目标识别、PnP 位姿解算、目标追踪与提前量预测等功能。
+基于 ROS1 框架，搭建能够实现相机图像接入、装甲板目标识别、PnP 位姿解算、目标追踪与提前量预测等部分功能的装甲板自瞄系统。
 
 ## 1. 依赖项
 
@@ -14,7 +14,7 @@
 
 - **数学库**: Eigen3 (用于 PnP 和矩阵运算)
 
-- **其他依赖**: `cv_bridge`, `image_transport`, `geometry_msgs`, `tf2`, `dynamic_reconfigure`, `rqt`, `rviz`, `rosbag`
+- **其他依赖**: `cv_bridge`, `image_transport`, `geometry_msgs`, `tf2`, `dynamic_reconfigure`, `rqt`, `rviz`, `rosbag‘
 
 *编译前请确保已安装以上依赖。*
 
@@ -26,49 +26,68 @@
 
 ---
 
-```text
-learning/
-├── README.md                # 项目说明、环境依赖、一键启动命令
-├── ai_usage.md              # AI 使用记录
-├── src/
-│   ├── ft_detector/         # 图像接入+识别+pnp
-│   │   ├── src/             # (包含 test01.cpp 等)
-│   │   ├── msg/
-│   │   ├── config/
-│   │   ├── launch/
-│   │   ├── CMakeLists.txt
-│   │   └── package.xml
-│   ├── ft_selector/         # 进阶：旋转预测 + 装甲板选择
-│   │   ├── include/
-│   │   ├── model/
-│   │   ├── msg/
-│   │   ├── src/             # (包含 test03.cpp 等)
-│   │   ├── test/
-│   │   ├── CMakeLists.txt
-│   │   └── package.xml
-│   └── ft_tracker/          # 跟踪 + 提前量
-         ├── msg/             # (包含 track.msg)
-         ├── src/             # (包含 test02.cpp 等)
-         ├── CMakeLists.txt
-         └── package.xml
+'''
+text
 
+learning/
+├── README.md
+├── ai_usage.md
+└── src/
+    ├── ft_detector/
+    │   ├── cfg/
+    │   ├── config/
+    │   ├── launch/
+    │   ├── msg/
+    │   ├── src/
+    │   ├── CMakeLists.txt
+    │   └── package.xml
+    ├── ft_selector/
+    │   ├── include/
+    │   ├── model/
+    │   ├── src/
+    │   ├── test/
+    │   ├── CMakeLists.txt
+    │   └── package.xml
+    └── ft_tracker/
+        ├── msg/
+        ├── src/
+        ├── CMakeLists.txt
+        └── package.xml
+
+'''
 ---
 
 ## 3. 参数说明
 
-大部分参数集中在 src/ft_detector/config/yaml.yaml 中。yaml中rate_light_small_Top表示装甲板的长/宽比
+大部分参数集中在 src/ft_detector/config/yaml.yaml 中。
+yaml中rate_light_small_Top表示装甲板的长/宽比
 
 ## 4. 启动
 
 使用以下命令编译并启动：
+<!--建议使用之前先rm -rf build devel-->
 
-```bash
-假设是在 learning 根目录下：
+*假设是在 learning 根目录下：*
+'''
+bash
+**启动传统视觉**
 source /opt/ros/noetic/setup.bash
 catkin_make
 source devel/setup.bash
 roslaunch ft_detector launch.launch
-```
+'''
+'''
+bash
+
+**启动神经网络**
+source /opt/ros/neotic/setup.bash
+catkin_make
+source devel/setup.bash
+roslaunch ft_detector launch.launch mode:=nn
+'''
+
+可查看/ft/detection和/ft/track两个路径的消息
+
 
 ## 5. 已知问题
 
@@ -86,19 +105,25 @@ roslaunch ft_detector launch.launch
 
 - tf2 检测过程中存在一些卡顿现象，加上前面的误检，会突然出现对象往某个方向突然前移动又退回原位置。
 
+- 卡尔曼滤波识别部分调节效果不是很好，在red4中要稍微符合轨迹的话降低了Q值，但是导致轨迹出现有些延时
+
 - 第一份代码没有规划好，很混乱的结构，写到装甲板识别过程中想分开调整，耦合性较高难以改动。
 
-- 单个物体追踪效果预测不是很好，经常慢于物体，
+- 第八部分神经识别来不及写完，识别单个物体没有问题，目前收到消息，已经发消息到test02,但是还没发tf
 
-- 神经识别来不及写完，识别单个物体没有问题，目前还未收消息，未发消息，单纯让它接收到压缩图像compressed并发布到ft_detection_test测试在实际过程效果
+- 参数控制识别模式的启动还没用做筛选排查问题
 
 - ……
 
 ## 6. 解释
 
-- 在装甲板识别过程中采用红色表示大装甲板，绿色表示小装甲板，后续的单个物体追踪过程中绿色表示预测命中有观测值，黄色表示丢检或者纯预测
+- 在装甲板识别过程中采用红色表示大装甲板，绿色表示小装甲板
+
+- 后续的单个物体追踪过程中绿色表示预测命中有观测值（track等于true），黄色表示丢检或者纯预测
 
 - 第六部分使用的是卡尔曼滤波，在知乎/百度/一个忘记名字的四字网站/deepseek等地方查询卡尔曼滤波的使用方式过程中，根据模板代码写入Q和R的值，作为第一次参考，后面发现调试过程中，由于redbag的骤停，Q给值过高，R过低，过于信任模型导致在车停止时预测点严重偏离，于是重新调整两个值，多次尝试找到相对较好的点，但并不完美
+
+后续就是一边调节r和q大小一边大量轨迹给ai判断合理性，最后定值
 
 - 关联门限是一开始按照给定的选择0.5，后面发现像上面严重偏离的时候但又没达到重检的距离标准，于是调小，选了0.2附近一个值，后面发现太小了导致在正常预测多一小段的过程中因为超过gate值重检，于是又调大了一些，折中暂时定0.4，但仍然存在问题还未调节细致，暂定还需再调节
 
@@ -117,7 +142,9 @@ roslaunch ft_detector launch.launch
 输出采取打擂台方式筛选，首先对每个内存量，判断该位置在，0.1.2三个通道中哪个颜色概率高（blue or red）
 同理比较这个图片三通道每个小值在4到12的9个通道中，哪个兵种的概率更高
 
-记录上面得到的颜色（012）和兵种（4567891011）最高可能性（最高分数）对应数值，同时筛选掉过于低的数值（随便先假设一个，根据bag回放效果调节）
+记录上面得到的颜色（012）和兵种（4567891011）最高可能性（最高分数）对应数值，同时筛选掉过于低的数值（先假设一个，根据bag回放效果调节，仍然存在漏检现象）
+
+（失误：未采取打印消息判断阈值，而是选择了主观方法）
 
 颜色分数较高和兵种分数较高的对应数值（0-3 4-12）为高概率值（用相乘打擂台方式）
 
