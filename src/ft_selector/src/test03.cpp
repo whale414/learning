@@ -72,6 +72,7 @@ image_transport::ImageTransport it_;
  std::string ft_S_topic;
 
 
+
 LetterboxInfo preprocess(const cv::Mat& img, std::vector<float>& input_blob);
 std::vector<float> runInference(Ort::Session& session, Ort::MemoryInfo& mem_info,const std::vector<float>& input_blob) ;
 std::vector<ArmorDetection> decode(const std::vector<float>& out,const LetterboxInfo& lb,const cv::Size& orig_size);
