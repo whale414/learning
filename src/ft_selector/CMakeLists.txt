@@ -19,10 +19,13 @@ find_package(catkin REQUIRED COMPONENTS
   ft_detector
   cv_bridge
   image_transport
+  message_generation
 )
 
 ## System dependencies are found with CMake's conventions
  find_package(OpenCV REQUIRED)
+ find_package(yaml-cpp REQUIRED)
+ find_package(Eigen3 REQUIRED)
 
 set(ONNXRUNTIME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../onnxruntime-linux-x64-1.27.0"
     CACHE PATH "Path to ONNX Runtime")
@@ -62,9 +65,9 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 
 ## Generate messages in the 'msg' folder
 #add_message_files(
-#   FILES
-#   Message1.msg
-#   Message2.msg
+ #  FILES
+  # all.msg
+   #armor.msg
 #)
 
 ## Generate services in the 'srv' folder
@@ -82,10 +85,11 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 # )
 
 ## Generate added messages and services with any dependencies listed here
-# generate_messages(
-#   DEPENDENCIES
-#   std_msgs
-# )
+ #generate_messages(
+  # DEPENDENCIES
+ #  std_msgs
+  # geometry_msgs
+ #)
 
 ################################################
 ## Declare ROS dynamic reconfigure parameters ##
@@ -119,7 +123,7 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 catkin_package(
 #  INCLUDE_DIRS include
 #  LIBRARIES ft_selector
-  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge
+  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge 
 #  DEPENDS system_lib
 )
 
@@ -134,6 +138,7 @@ include_directories(
   ${catkin_INCLUDE_DIRS}
   ${OpenCV_INCLUDE_DIRS}
   ${ONNXRUNTIME_INCLUDE_DIR}
+  ${EIGEN3_INCLUDE_DIR}
 )
 
 ## Declare a C++ library
@@ -168,6 +173,8 @@ set_target_properties(test03 PROPERTIES
    ${catkin_LIBRARIES}
    ${OpenCV_LIBS}
    ${ONNXRUNTIME_LIB}
+   ${EIGEN3_LIBRARIES}
+   yaml-cpp
  )
 
 #############

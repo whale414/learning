@@ -14,8 +14,15 @@
 #include <string>
 #include <vector>
 #include"image_transport/image_transport.h"
+#include<yaml-cpp/yaml.h>
 
 #include"cv_bridge/cv_bridge.h"
+
+#include <sensor_msgs/CameraInfo.h>
+#include <Eigen/Dense>
+#include <opencv2/core/eigen.hpp>
+
+#include<ros/package.h>
 
 
 struct LetterboxInfo {
@@ -58,18 +65,32 @@ private:
 ros::NodeHandle nh_;
 image_transport::ImageTransport it_;
 
+std::mutex info_mutex_;
+
 // 初始化 ORT
     Ort::Env env;
     Ort::Session session;
     Ort::MemoryInfo mem_info;
   
+    double Light_WIDTH_small;
+    double Light_WIDTH_large;
+    double Light_Height_small;
+    double Light_Height_large;
 
+    cv::Mat K, D;
+    bool camera_info = false;
+
+ ros::Subscriber info_sub;
+ std::string info_topic;
 
  image_transport::Publisher ft_pub;
  std::string ft_P_topic;
 
  image_transport::Subscriber ft_sub;
  std::string ft_S_topic;
+
+ ros::Publisher ft_ros_pub;
+ std::string ft_ros_topic;
 
 
 
@@ -81,6 +102,7 @@ float iou(const cv::Rect2f& a, const cv::Rect2f& b);
 std::vector<ArmorDetection> all(std::vector<ArmorDetection> dets);
 void mainCallback(const sensor_msgs::ImageConstPtr& msg);
 //void mainCallback();
+void CameraCallback(const sensor_msgs::CameraInfo& msg);
 
 public:
     Selecter(ros::NodeHandle& nh): nh_("~"),it_(nh_),
@@ -90,15 +112,31 @@ public:
     session(nullptr),
     mem_info(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
     {
+
+          //读
+        std::string file_path = ros::package::getPath("ft_detector") + "/config/yaml.yaml";
+    
+        YAML::Node config = YAML::LoadFile(file_path);
+        YAML::Node det = config["ft_detector_node"];
+
+    
+    Light_WIDTH_small = det["Light_WIDTH_small"].as<double>();
+    Light_WIDTH_large = det["Light_WIDTH_large"].as<double>();
+    Light_Height_small = det["Light_Height_small"].as<double>();
+    Light_Height_large = det["Light_Height_large"].as<double>();
         
      nh_.param<std::string>("ft_S_sub",ft_S_topic,"/hk_camera/image_raw");
      nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/detection_test");
+     nh_.param<std::string>("ft_ros_pub",ft_ros_topic,"/ft/detection");
+     nh_.param<std::string>("info_topic", info_topic, "/hk_camera/camera_info");
 
     Ort::SessionOptions opts;
     session = Ort::Session(env,"/root/vision/learning/src/ft_selector/model/armor.onnx",opts);
 
      ft_sub = it_.subscribe(ft_S_topic,1,&Selecter::mainCallback,this,image_transport::TransportHints("compressed"));
      ft_pub = it_.advertise(ft_P_topic,1);
+     info_sub = nh_.subscribe(info_topic, 1, &Selecter::CameraCallback, this);
+     ft_ros_pub = nh_.advertise<ft_detector::all>(ft_ros_topic,1);
     }
 
 
@@ -106,6 +144,15 @@ public:
       //  mainCallback();}
 
 };
+
+//相机
+void Selecter::CameraCallback(const sensor_msgs::CameraInfo& msg)
+{
+    std::lock_guard<std::mutex> lock(info_mutex_);
+    K = cv::Mat(3, 3, CV_64F, (void*)msg.K.data()).clone();
+    D = cv::Mat(msg.D.size(), 1, CV_64F, (void*)msg.D.data()).clone();
+    camera_info = true;
+}
 
 
 
@@ -401,8 +448,104 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
      out_img.image = img.clone();
      ft_pub.publish(out_img.toImageMsg());
     // cv::imwrite("/root/vision/learning/src/ft_selector/image/result.jpg",img);
+
+    cv::Mat local_K,local_D;
+    bool local_armor_info =false;
+    {
+        std::lock_guard<std::mutex> lock(info_mutex_);
+        local_D = D.clone();
+        local_K = K.clone();
+        local_armor_info = camera_info;
+    }
+
+    ft_detector::all all_msg;
+    all_msg.header = msg->header;
+    all_msg.header.frame_id = "camera_optical_frame";
+
+    for(size_t i =0; i<dets.size();i++){
+        ft_detector::armor single_msg;
+        single_msg.id = "armor " + std::to_string(i);
+        bool red_R =false;
+        if (dets[i].color_id ==0)
+        red_R = true;
+        single_msg.is_red = red_R;
+
+        
+            std::vector<cv::Point2d> img_points{
+                {dets[i].corners_pnp[0].x,dets[i].corners_pnp[0].y },
+                {dets[i].corners_pnp[1].x,dets[i].corners_pnp[1].y },
+                {dets[i].corners_pnp[2].x,dets[i].corners_pnp[2].y },
+                {dets[i].corners_pnp[3].x,dets[i].corners_pnp[3].y },
+           
+        };
+
+
+        //判断大小
+        // 上边宽、下边宽、左边高、右边高
+        double w_top = cv::norm(cv::Point2f(dets[i].corners_pnp[1] - dets[i].corners_pnp[0]));
+        double w_bot = cv::norm(cv::Point2f(dets[i].corners_pnp[2] - dets[i].corners_pnp[3]));
+        double h_left = cv::norm(cv::Point2f(dets[i].corners_pnp[3] - dets[i].corners_pnp[0]));
+        double h_right = cv::norm(cv::Point2f(dets[i].corners_pnp[2] - dets[i].corners_pnp[1]));
+
+        double w_px = (w_top + w_bot) / 2.0;
+        double h_px = (h_left + h_right) / 2.0;
+        double ratio_px = w_px / h_px;
+
+        std::vector <cv::Point3d> object_points;
+
+        if(ratio_px >3.5){
+            single_msg.is_large_armor = true;
+        object_points = {//板子四个点
+            {-Light_WIDTH_large/2,-Light_Height_large/2,0},
+            {Light_WIDTH_large/2,-Light_Height_large/2,0},
+            {Light_WIDTH_large/2,Light_Height_large/2,0},
+            {-Light_WIDTH_large/2,Light_Height_large/2,0}
+            };
+        }
+        else {
+            single_msg.is_large_armor = false;
+            object_points = {//板子四个点
+            {-Light_WIDTH_large/2,-Light_Height_large/2,0},
+            {Light_WIDTH_large/2,-Light_Height_large/2,0},
+            {Light_WIDTH_large/2,Light_Height_large/2,0},
+            {-Light_WIDTH_large/2,Light_Height_large/2,0}
+            };
+        }
+        cv::Mat tvec,rvec;
+        bool pnp = false;
+
+        if(local_armor_info){
+        pnp = cv::solvePnP(object_points,img_points,local_K,local_D,rvec,tvec,false,cv::SOLVEPNP_IPPE);
+        }
+
+        if (pnp && !rvec.empty() && !tvec.empty() && tvec.total() == 3) {
+            cv::Mat R;
+            cv::Rodrigues(rvec, R);
+            if (cv::countNonZero(R != R) == 0) {
+                Eigen::Matrix3d m;
+                cv::cv2eigen(R, m);
+                Eigen::Quaterniond q(m);
+                q.normalize();
+
+                single_msg.Pose.position.x = tvec.at<double>(0);
+                single_msg.Pose.position.y = tvec.at<double>(1);
+                single_msg.Pose.position.z = tvec.at<double>(2);
+
+                single_msg.Pose.orientation.x = q.x();
+                single_msg.Pose.orientation.y = q.y();
+                single_msg.Pose.orientation.z = q.z();
+                single_msg.Pose.orientation.w = q.w();
+            }
+
+        }
+        all_msg.armors.push_back(single_msg);
   
+    }
+    ft_ros_pub.publish(all_msg);
+
 }
+
+
 
 
 

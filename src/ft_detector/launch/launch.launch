@@ -1,7 +1,10 @@
 <launch>
+    <arg name="mode" default="trad"/>
+
     <param name="use_sim_time" value="true"/>
     <rosparam command="load" file="$(find ft_detector)/config/yaml.yaml"/>
 
+ <group if="$(eval mode == 'trad')">
     <node pkg="ft_detector" type="test01" name="ft_detector_node" output="screen">
     <param name="image_transport" value="compressed" />
     <param name= "image_topic" value= "/hk_camera/image_raw"/>
@@ -10,6 +13,17 @@
     <param name="ft_topic" value="/ft/detection"/>
     <param name="frame_id" value="camera_optical_frame"/>//统一
     </node>
+</group>
+
+
+<group if="$(eval mode == 'nn')">
+    <node pkg="ft_selector" type="test03" name="ft_selector_node" output="screen">
+    <param name="image_transport" value="compressed" />
+    <param name= "ft_P_topic" value= "/ft/detection_test"/>
+    <param name= "ft_S_topic" value= "/hk_camera/image_raw"/>
+    <param name="ft_ros_topic" value="/ft/detection"/>
+    </node>
+</group>
 
 
     <node pkg="ft_tracker" type="test02" name="ft_tracker_node" output="screen">
@@ -17,13 +31,6 @@
     <param name= "ft_S_topic" value= "/ft/detection"/>
     <param name= "ft_P_topic" value= "/ft/debug/marker"/>
     <param name= "ft_T_topic" value= "/ft/track"/>
-    </node>
-
-
-    <node pkg="ft_selector" type="test03" name="ft_selector_node" output="screen">
-    <param name="image_transport" value="compressed" />
-    <param name= "ft_P_topic" value= "/ft/detection_test"/>
-    <param name= "ft_S_topic" value= "/hk_camera/image_raw"/>
     </node>
 
 frame
