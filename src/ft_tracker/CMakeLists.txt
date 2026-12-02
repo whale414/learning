@@ -19,6 +19,8 @@ find_package(catkin REQUIRED COMPONENTS
   sensor_msgs
   
   rviz
+
+  dynamic_reconfigure
   
 )
 
@@ -98,10 +100,10 @@ add_message_files(
 ##     and list every .cfg file to be processed
 
 ## Generate dynamic reconfigure parameters in the 'cfg' folder
-# generate_dynamic_reconfigure_options(
-#   cfg/DynReconf1.cfg
+ generate_dynamic_reconfigure_options(
+   cfg/tracker.cfg
 #   cfg/DynReconf2.cfg
-# )
+ )
 
 ###################################
 ## catkin specific configuration ##
@@ -126,6 +128,8 @@ CATKIN_DEPENDS
   message_runtime
 DEPENDS
   OpenCV
+
+  dynamic_reconfigure
 #  DEPENDS system_lib
 )
 
@@ -155,7 +159,7 @@ include_directories(
 ## With catkin_make all packages are built within a single CMake context
 ## The recommended prefix ensures that target names across packages don't collide
 add_executable(test02 src/test02.cpp)
-
+add_dependencies(test02 ${PROJECT_NAME}_gencfg)
 add_dependencies(test02 ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 ## Rename C++ executable without prefix

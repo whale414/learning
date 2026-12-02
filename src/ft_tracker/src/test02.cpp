@@ -1,6 +1,7 @@
 #include<iostream>
 #include"ros/ros.h"
 #include"std_msgs/String.h"
+#include"ft_tracker/trackerConfig.h"
 
 #include"opencv2/opencv.hpp"
 #include"opencv2/highgui/highgui.hpp"
@@ -20,6 +21,8 @@
 #include "ft_detector/all.h"
 #include "ft_detector/armor.h"
 #include "ft_tracker/track.h"
+
+#include<dynamic_reconfigure/server.h>
 
 #include<yaml-cpp/yaml.h>
 #include <ros/package.h> 
@@ -90,7 +93,10 @@ class Tracker{
     //void ImageCallback(const sensor_msgs::ImageConstPtr& msg);
     cv::Point3f KalmanFilter(cv::KalmanFilter& kf,cv::Point3f& pos,double dt,bool has_measurement);
     void msgcallback(const ft_detector::all::ConstPtr& msg);
+    void dyCallback(ft_tracker::trackerConfig &dyconfig,uint32_t level);
     void stop();
+
+    dynamic_reconfigure::Server<ft_tracker::trackerConfig>* server_;
 
     static double dist3(const cv::Point3f& a,const cv::Point3f& b)//两点距离
     {
@@ -140,6 +146,7 @@ public:
         std::string file_path = ros::package::getPath("ft_detector") + "/config/yaml.yaml";
     
         YAML::Node config = YAML::LoadFile(file_path);
+        
 
     //nh_.param<std::string>("info_topic",info_topic,"/hk_camera/camera_info");
     nh_.param<std::string>("ft_pub",ft_P_topic,"/ft/debug/marker");
@@ -174,6 +181,15 @@ public:
     gate = det["gate"].as<double>();
     lost_timeout = det["lost_timeout"].as<double>();
     MAX_TRAIL = det["MAX_TRAIL"].as<size_t>();
+
+    server_ = new dynamic_reconfigure::Server<ft_tracker::trackerConfig>(nh_);
+
+    //绑定回调
+    dynamic_reconfigure::Server<ft_tracker::trackerConfig>::CallbackType f;
+
+    //用boost：：bind把自定义dynamic函数绑定上去
+    f = boost::bind(&Tracker::dyCallback,this,_1,_2);
+    server_ ->setCallback(f);//设置给服务器，调用指定的值
     
     //info_sub = nh_.subscribe(info_topic,queue_size,&Tracker::CameraInfoCallback,this);
     ft_sub = nh_.subscribe(ft_S_topic,queue_size,&Tracker::msgcallback,this);
@@ -187,7 +203,18 @@ public:
 }
 };
 
+//cfg
+void Tracker::dyCallback(ft_tracker::trackerConfig &dyconfig,uint32_t level){
+//    #Q: 0.1 , R: 0.5 , P: 1.0 , queue_size: 1 , T: 0.1 , gate: 0.4 , lost_timeout: 0.5 , MAX_TRAIL: 800
+    Q = dyconfig.Q;
+    R = dyconfig.R;
+    P = dyconfig.P;
+    queue_size = dyconfig.queue_size;
+    T = dyconfig.T;
+    gate = dyconfig.gate;
 
+    MAX_TRAIL = dyconfig.MAX_TRAIL;
+}
 
 //拿
 void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){

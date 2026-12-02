@@ -84,18 +84,39 @@ ft_detector_node:
 
 ft_tracker_node:
 
-  Q: 0.1
 
-  R: 0.5
 
-  P: 1.0
+  Q: 0.4
+
+  R: 0.68
+
+  P: 1.2
 
   queue_size: 1
 
   T: 0.1
 
-  gate: 0.4
+  gate: 0.32
 
   lost_timeout: 0.5
 
   MAX_TRAIL: 800
+
+
+
+
+ft_selector_node:
+ 
+  color_thresh: 0.7
+  
+  number_thresh: 0.7
+  
+  all_cs_thresh: 0.5
+
+  Light_WIDTH_small: 0.135
+  
+  Light_WIDTH_large: 0.230
+
+  Light_Height_small: 0.060
+
+  Light_Height_large: 0.060

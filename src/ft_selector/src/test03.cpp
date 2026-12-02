@@ -24,6 +24,9 @@
 
 #include<ros/package.h>
 
+#include"ft_selector/selectorConfig.h"
+#include<dynamic_reconfigure/server.h>
+
 
 struct LetterboxInfo {
     float scale;
@@ -54,9 +57,11 @@ static constexpr float kPadValue = 124.f;
 static constexpr size_t kInputSize = static_cast<size_t>(kInC) * kInH * kInW;
 static constexpr size_t kOutputSize = static_cast<size_t>(kNumChannels) * kNumCandidates;
 
-const float color_thresh = 0.5f;//yaml
-const float number_thresh = 0.25f;
-const float all_cs_thresh = 0.45f;
+
+
+ float color_thresh ;
+ float number_thresh ;
+ float all_cs_thresh ;
 
 
 class Selecter{
@@ -92,6 +97,7 @@ std::mutex info_mutex_;
  ros::Publisher ft_ros_pub;
  std::string ft_ros_topic;
 
+ dynamic_reconfigure::Server<ft_selector::selectorConfig>* server_;
 
 
 LetterboxInfo preprocess(const cv::Mat& img, std::vector<float>& input_blob);
@@ -103,6 +109,12 @@ std::vector<ArmorDetection> all(std::vector<ArmorDetection> dets);
 void mainCallback(const sensor_msgs::ImageConstPtr& msg);
 //void mainCallback();
 void CameraCallback(const sensor_msgs::CameraInfo& msg);
+void dyCallback(ft_selector::selectorConfig &dyconfig,uint32_t level);
+
+
+
+
+
 
 public:
     Selecter(ros::NodeHandle& nh): nh_("~"),it_(nh_),
@@ -117,7 +129,12 @@ public:
         std::string file_path = ros::package::getPath("ft_detector") + "/config/yaml.yaml";
     
         YAML::Node config = YAML::LoadFile(file_path);
-        YAML::Node det = config["ft_detector_node"];
+        YAML::Node det = config["ft_selector_node"];
+
+    color_thresh = det["color_thresh"].as<double>();
+    number_thresh = det["number_thresh"].as<double>();
+    all_cs_thresh = det["all_cs_thresh"].as<double>();
+
 
     
     Light_WIDTH_small = det["Light_WIDTH_small"].as<double>();
@@ -129,6 +146,15 @@ public:
      nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/detection_test");
      nh_.param<std::string>("ft_ros_pub",ft_ros_topic,"/ft/detection");
      nh_.param<std::string>("info_topic", info_topic, "/hk_camera/camera_info");
+
+    server_ = new dynamic_reconfigure::Server<ft_selector::selectorConfig>(nh_);
+
+        //绑定回调
+    dynamic_reconfigure::Server<ft_selector::selectorConfig>::CallbackType f;
+
+        //用boost：：bind把自定义dynamic函数绑定上去
+    f = boost::bind(&Selecter::dyCallback,this,_1,_2);
+    server_ ->setCallback(f);//设置给服务器，调用指定的值
 
     Ort::SessionOptions opts;
     session = Ort::Session(env,"/root/vision/learning/src/ft_selector/model/armor.onnx",opts);
@@ -144,6 +170,17 @@ public:
       //  mainCallback();}
 
 };
+
+void Selecter::dyCallback(ft_selector::selectorConfig &dyconfig,uint32_t level){
+ //   #color_thresh: 0.5  ,  number_thresh: 0.25  ,  all_cs_thresh: 0.45
+    color_thresh = dyconfig.color_thresh;
+    number_thresh = dyconfig.number_thresh;
+    all_cs_thresh = dyconfig.all_cs_thresh;
+}
+
+
+
+
 
 //相机
 void Selecter::CameraCallback(const sensor_msgs::CameraInfo& msg)
@@ -224,6 +261,14 @@ std::vector<float> Selecter::runInference(Ort::Session& session, Ort::MemoryInfo
     float* out = outputs[0].GetTensorMutableData<float>();
     auto shape = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
 
+    // std::string s;
+    // for(auto d: shape) s += std::to_string(d) + " ";
+    // ROS_INFO("output shape: %s", s.c_str());
+
+    // int nonzero = 0;
+    // for (size_t k = 0; k < kOutputSize; ++k) if (out[k] != 0.f) nonzero++;
+    // ROS_INFO("nonzero elements: %d / %zu", nonzero, kOutputSize);
+
     return std::vector<float>(out, out + kOutputSize);
 }
 
@@ -250,7 +295,7 @@ std::vector<ArmorDetection> Selecter::decode(const std::vector<float>& out,const
                 best_color = c;
             }
         }
-
+  
         if (max_1 < color_thresh) continue;
 
         // 编号 4..12
@@ -263,6 +308,18 @@ std::vector<ArmorDetection> Selecter::decode(const std::vector<float>& out,const
                 best_num = c; 
             }
         }
+
+        float raw_c = p[static_cast<size_t>(best_color) * N + i];   
+        float raw_n = p[static_cast<size_t>(4 + best_num) * N + i];     
+        
+        if (raw_c > 0.05f || raw_n > 0.05f) {
+        ROS_INFO("i=%d color(ch%d)=%.4f num(ch%d)=%.4f prod=%.4f sig_c=%.4f sig_n=%.4f",
+            i, best_color, raw_c, 4 + best_num, raw_n,
+            raw_c * raw_n, sigmoid(raw_c), sigmoid(raw_n));
+}
+
+
+      
 //判断是都合适
         if (max_2 < number_thresh) continue;
 

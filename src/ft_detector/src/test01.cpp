@@ -40,7 +40,7 @@ class ImageConverter{
     ros::NodeHandle nh_;
     std::string value;
 
-    image_transport::ImageTransport it_;
+    image_transport::ImageTransport it_;//图像管理传输器
     
     image_transport::Subscriber image_sub;
     ros::Subscriber info_sub;

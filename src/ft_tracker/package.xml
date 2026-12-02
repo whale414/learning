@@ -56,7 +56,9 @@
   <build_depend>geometry_msgs</build_depend>
   <build_depend>visualization_msgs</build_depend>
   <build_depend>ft_detector</build_depend>
-
+  <build_depend>tf2</build_depend>
+  <build_depend>dynamic_reconfigure</build_depend>
+  <build_depend>rqt</build_depend>
   <build_depend>rviz</build_depend>
   <build_depend>sensor_msgs</build_depend>
   <build_depend>message_generation</build_depend>
@@ -79,6 +81,9 @@
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>ft_detector</exec_depend>
+    <exec_depend>dynamic_reconfigure</exec_depend>
+  <exec_depend>rqt</exec_depend>
+  <exec_depend>rviz</exec_depend>
 
   <exec_depend>rviz</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>

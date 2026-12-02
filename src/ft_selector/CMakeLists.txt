@@ -20,6 +20,8 @@ find_package(catkin REQUIRED COMPONENTS
   cv_bridge
   image_transport
   message_generation
+
+  dynamic_reconfigure
 )
 
 ## System dependencies are found with CMake's conventions
@@ -106,10 +108,10 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 ##     and list every .cfg file to be processed
 
 ## Generate dynamic reconfigure parameters in the 'cfg' folder
-# generate_dynamic_reconfigure_options(
-#   cfg/DynReconf1.cfg
+ generate_dynamic_reconfigure_options(
+   cfg/selector.cfg
 #   cfg/DynReconf2.cfg
-# )
+ )
 
 ###################################
 ## catkin specific configuration ##
@@ -123,7 +125,7 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 catkin_package(
 #  INCLUDE_DIRS include
 #  LIBRARIES ft_selector
-  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge 
+  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge dynamic_reconfigure
 #  DEPENDS system_lib
 )
 
@@ -145,10 +147,12 @@ include_directories(
 # add_library(${PROJECT_NAME}
 #   src/${PROJECT_NAME}/ft_selector.cpp
 # )
+
  add_executable(test03 src/test03.cpp)
 ## Add cmake target dependencies of the library
 ## as an example, code may need to be generated before libraries
 ## either from message generation or dynamic reconfigure
+add_dependencies(test03 ${PROJECT_NAME}_gencfg)
  add_dependencies(test03 ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 ## Declare a C++ executable
