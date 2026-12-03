@@ -20,8 +20,11 @@ find_package(catkin REQUIRED COMPONENTS
   cv_bridge
   image_transport
   message_generation
+  ft_tracker
 
+  tf2
   dynamic_reconfigure
+  tf2_ros
 )
 
 ## System dependencies are found with CMake's conventions
@@ -125,7 +128,7 @@ find_library(ONNXRUNTIME_LIB NAMES onnxruntime
 catkin_package(
 #  INCLUDE_DIRS include
 #  LIBRARIES ft_selector
-  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge dynamic_reconfigure
+  CATKIN_DEPENDS roscpp rospy std_msgs ft_detector image_transport cv_bridge dynamic_reconfigure tf2_ros
 #  DEPENDS system_lib
 )
 

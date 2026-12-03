@@ -6,3 +6,4 @@ log/
 .vscode/
 onnxruntime-linux-x64-1.27.0/
 ~/vision/learning/src/ft_detector/image/
+ft_detection/

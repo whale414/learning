@@ -21,6 +21,7 @@
     <param name="image_transport" value="compressed" />
     <param name= "ft_P_topic" value= "/ft/debug/image"/>
     <param name= "ft_S_topic" value= "/hk_camera/image_raw"/>
+    <param name= "ft_tracker_topic" value= "/ft/track"/>
     <param name="ft_ros_topic" value="/ft/detection"/>
     </node>
 </group>

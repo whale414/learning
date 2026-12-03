@@ -68,6 +68,7 @@ class ImageConverter{
         cv::Mat tvec;
         int armor_id;
     };
+    
     std::vector<ArmorResult> results;
 
     std::map<int, ros::Time> last_published_stamp_;//上一次发布时间的变量

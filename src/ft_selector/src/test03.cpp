@@ -3,8 +3,9 @@
 #include "ft_detector/all.h"
 #include"ft_detector/armor.h"
 #include "ros/ros.h"
-#include "ft_detector/all.h"
-#include "ft_detector/armor.h"
+
+#include "ft_tracker/track.h"
+
 #include<iostream>
 #include <algorithm>
 #include <array>
@@ -26,6 +27,8 @@
 
 #include"ft_selector/selectorConfig.h"
 #include<dynamic_reconfigure/server.h>
+
+#include <tf2_ros/transform_broadcaster.h>
 
 
 struct LetterboxInfo {
@@ -97,7 +100,17 @@ std::mutex info_mutex_;
  ros::Publisher ft_ros_pub;
  std::string ft_ros_topic;
 
+ ros::Subscriber ft_tracker_sub;
+ std::string ft_tracker_topic;
+
  dynamic_reconfigure::Server<ft_selector::selectorConfig>* server_;
+
+ros::Time main_stamp_now;//当前时间 
+ros::Time main_stamp_last;//上一次时间
+
+double dis_first_last; 
+bool first = true;
+int index;
 
 
 LetterboxInfo preprocess(const cv::Mat& img, std::vector<float>& input_blob);
@@ -110,8 +123,8 @@ void mainCallback(const sensor_msgs::ImageConstPtr& msg);
 //void mainCallback();
 void CameraCallback(const sensor_msgs::CameraInfo& msg);
 void dyCallback(ft_selector::selectorConfig &dyconfig,uint32_t level);
-
-
+void poseCallback (const Eigen::Quaterniond& q , const cv::Mat& tvec ,ros::Time stamp,int index);
+void IDCallback (const ft_tracker::track::ConstPtr& msg);
 
 
 
@@ -146,6 +159,7 @@ public:
      nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/detection_test");
      nh_.param<std::string>("ft_ros_pub",ft_ros_topic,"/ft/detection");
      nh_.param<std::string>("info_topic", info_topic, "/hk_camera/camera_info");
+     nh_.param<std::string>("ft_tracker_sub",ft_tracker_topic,"/ft/track");
 
     server_ = new dynamic_reconfigure::Server<ft_selector::selectorConfig>(nh_);
 
@@ -162,7 +176,9 @@ public:
      ft_sub = it_.subscribe(ft_S_topic,1,&Selecter::mainCallback,this,image_transport::TransportHints("compressed"));
      ft_pub = it_.advertise(ft_P_topic,1);
      info_sub = nh_.subscribe(info_topic, 1, &Selecter::CameraCallback, this);
+     ft_tracker_sub = nh_.subscribe(ft_P_topic,1,&Selecter::IDCallback,this);
      ft_ros_pub = nh_.advertise<ft_detector::all>(ft_ros_topic,1);
+
     }
 
 
@@ -170,6 +186,14 @@ public:
       //  mainCallback();}
 
 };
+
+
+void Selecter::IDCallback (const ft_tracker::track::ConstPtr& msg){
+    index = msg->id;
+}
+
+
+
 
 void Selecter::dyCallback(ft_selector::selectorConfig &dyconfig,uint32_t level){
  //   #color_thresh: 0.5  ,  number_thresh: 0.25  ,  all_cs_thresh: 0.45
@@ -179,6 +203,39 @@ void Selecter::dyCallback(ft_selector::selectorConfig &dyconfig,uint32_t level){
 }
 
 
+
+//tf
+void Selecter::poseCallback (const Eigen::Quaterniond& q , const cv::Mat& tvec ,ros::Time stamp,int index){
+
+    if(tvec.empty() || tvec.total() != 3 || tvec.type() != CV_64F){
+        ROS_WARN_THROTTLE(1.0, "Invalid tvec in poseCallback, skip armor_%d TF", index);
+        return;
+    }
+
+        static tf2_ros::TransformBroadcaster br;//激活
+        geometry_msgs::TransformStamped transformstamped;//通信对象；
+
+        transformstamped.header.stamp = stamp;
+        transformstamped.header.frame_id = "camera_optical_frame";
+        
+        transformstamped.child_frame_id = "armor_" + std::to_string(index);
+
+        //tvec
+        transformstamped.transform.translation.x = tvec.at<double>(0);
+        transformstamped.transform.translation.y = tvec.at<double>(1);
+        transformstamped.transform.translation.z = tvec.at<double>(2);
+
+        //四元数
+        transformstamped.transform.rotation.w = q.w();
+        transformstamped.transform.rotation.x = q.x();
+        transformstamped.transform.rotation.y = q.y();
+        transformstamped.transform.rotation.z = q.z();
+
+        // ROS_INFO("tvec:x=%.3f,y=%.3f,z=%.3f",tvec.at<double>(0),tvec.at<double>(1),tvec.at<double>(2));
+        
+        br.sendTransform(transformstamped);
+
+    }
 
 
 
@@ -309,14 +366,16 @@ std::vector<ArmorDetection> Selecter::decode(const std::vector<float>& out,const
             }
         }
 
+        
         float raw_c = p[static_cast<size_t>(best_color) * N + i];   
         float raw_n = p[static_cast<size_t>(4 + best_num) * N + i];     
-        
+
         if (raw_c > 0.05f || raw_n > 0.05f) {
-        ROS_INFO("i=%d color(ch%d)=%.4f num(ch%d)=%.4f prod=%.4f sig_c=%.4f sig_n=%.4f",
+        ROS_INFO("i=%d color(ch%d)=%.4f num(ch%d)=%.4f prod=%.4f ",
             i, best_color, raw_c, 4 + best_num, raw_n,
-            raw_c * raw_n, sigmoid(raw_c), sigmoid(raw_n));
-}
+            raw_c * raw_n);
+
+        }
 
 
       
@@ -438,8 +497,23 @@ std::vector<ArmorDetection> Selecter::all(std::vector<ArmorDetection> dets) {
 }
 
 
+
+
 void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
 //void Selecter::mainCallback(){
+
+    int index;
+    //读时间：
+    main_stamp_now = msg->header.stamp;
+
+    if(first){
+        first = false;
+        main_stamp_last = main_stamp_now;
+    }
+
+    dis_first_last = std::abs((main_stamp_now - main_stamp_last).toSec());
+    ROS_INFO("两者时间差距为： %f",dis_first_last);
+
      cv_bridge::CvImageConstPtr cv_ptr;
      try{
          cv_ptr = cv_bridge::toCvShare(msg,sensor_msgs::image_encodings::BGR8);  
@@ -527,7 +601,6 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
         red_R = true;
         single_msg.is_red = red_R;
 
-        
             std::vector<cv::Point2d> img_points{
                 {dets[i].corners_pnp[0].x,dets[i].corners_pnp[0].y },
                 {dets[i].corners_pnp[1].x,dets[i].corners_pnp[1].y },
@@ -570,6 +643,7 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
         }
         cv::Mat tvec,rvec;
         bool pnp = false;
+        
 
         if(local_armor_info){
         pnp = cv::solvePnP(object_points,img_points,local_K,local_D,rvec,tvec,false,cv::SOLVEPNP_IPPE);
@@ -592,6 +666,8 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
                 single_msg.Pose.orientation.y = q.y();
                 single_msg.Pose.orientation.z = q.z();
                 single_msg.Pose.orientation.w = q.w();
+
+                Selecter::poseCallback (q , tvec ,main_stamp_now ,index);
             }
 
         }
@@ -599,6 +675,9 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
   
     }
     ft_ros_pub.publish(all_msg);
+
+    main_stamp_last = main_stamp_now;
+
 
 }
 

@@ -29,7 +29,7 @@
 
 class Tracker{
     private:
-    
+
     ros::NodeHandle nh_;
     int state_size = 6;//[x,y,z,vx,vy,vz]
     int measurement_size = 3;
@@ -104,6 +104,7 @@ class Tracker{
         return std::sqrt(dx*dx + dy*dy + dz*dz);
     }
 
+    
 //ROS 订阅是异步的，回调可能在任何时候触发，建议private初始化一次
     void configureKalman()
     {
@@ -203,6 +204,10 @@ public:
 }
 };
 
+
+
+
+
 //cfg
 void Tracker::dyCallback(ft_tracker::trackerConfig &dyconfig,uint32_t level){
 //    #Q: 0.1 , R: 0.5 , P: 1.0 , queue_size: 1 , T: 0.1 , gate: 0.4 , lost_timeout: 0.5 , MAX_TRAIL: 800
@@ -215,6 +220,11 @@ void Tracker::dyCallback(ft_tracker::trackerConfig &dyconfig,uint32_t level){
 
     MAX_TRAIL = dyconfig.MAX_TRAIL;
 }
+
+
+
+
+
 
 //拿
 void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
@@ -234,6 +244,7 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
     bool has_measurement = !msg->armors.empty();
     cv::Point3f pos_msg(0.f,0.f,0.f);
 
+
     if(has_measurement){
         pos_msg.x = msg->armors[0].Pose.position.x;
         pos_msg.y = msg->armors[0].Pose.position.y;
@@ -242,6 +253,7 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
     else{
         ROS_WARN_THROTTLE(1.0,"漏检，纯预测");
     }
+
 
     //有轨迹但超时
     if(has_target_ && (now_time - last_obs_time_ > lost_timeout)){
@@ -261,6 +273,7 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
             tracking = false;
             return;
         }
+
 
         //初始化
         initKalman(pos_msg);
@@ -319,6 +332,7 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
         b.y = pos_predict.y; 
         b.z = pos_predict.z;
         predictions.push_back(b);
+
 
         if(predictions.size() > MAX_TRAIL) predictions.erase(predictions.begin());
 
@@ -462,13 +476,13 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
     line_measurements_Marker.id = 2;
     line_measurements_Marker.type = visualization_msgs::Marker::LINE_STRIP;
     line_measurements_Marker.action = visualization_msgs::Marker::ADD;
-    line_measurements_Marker.scale.x = 0.02;
+    line_measurements_Marker.scale.x = 0.05;
 
-    line_measurements_Marker.color.r = 0.0;
-    line_measurements_Marker.color.g = 1.0;//绿色
+    line_measurements_Marker.color.r = 1.0;
+    line_measurements_Marker.color.g = 0.0;
     line_measurements_Marker.color.b = 0.0;
 
-    line_measurements_Marker.color.a = 0.2;
+    line_measurements_Marker.color.a = 0.5;
     line_measurements_Marker.points = measurements;
     ft_pub.publish(line_measurements_Marker);
 
