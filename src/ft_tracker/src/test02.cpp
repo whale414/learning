@@ -27,9 +27,11 @@
 #include<yaml-cpp/yaml.h>
 #include <ros/package.h> 
 
+#include"test04.h"
+
 class Tracker{
     private:
-
+    //水平匀速
     ros::NodeHandle nh_;
     int state_size = 6;//[x,y,z,vx,vy,vz]
     int measurement_size = 3;
@@ -93,8 +95,17 @@ class Tracker{
     //void ImageCallback(const sensor_msgs::ImageConstPtr& msg);
     cv::Point3f KalmanFilter(cv::KalmanFilter& kf,cv::Point3f& pos,double dt,bool has_measurement);
     void msgcallback(const ft_detector::all::ConstPtr& msg);
+
+
     void dyCallback(ft_tracker::trackerConfig &dyconfig,uint32_t level);
     void stop();
+
+    void publishMarker(const std_msgs::Header& header);
+    void publish(const std_msgs::Header& header);
+    //时间
+    double updateTimeAndGetDt(const std_msgs::Header& header);
+    //pose
+    bool posecallback(const ft_detector::all::ConstPtr& msg, size_t index, cv::Point3f& out);
 
     dynamic_reconfigure::Server<ft_tracker::trackerConfig>* server_;
 
@@ -136,6 +147,17 @@ class Tracker{
 
         first = false;
     }
+
+    //水平圆周
+    //选择
+    cv::KalmanFilter base_kf;
+    
+    cv::Point3f last_pos_predict_;
+    cv::Point3f last_vel_filtered_;
+    cv::Point3f last_pos_filtered_;
+
+    bool last_tracking_ = false;
+
 
 
 //构造函数
@@ -223,14 +245,9 @@ void Tracker::dyCallback(ft_tracker::trackerConfig &dyconfig,uint32_t level){
 
 
 
-
-
-
-//拿
-void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
-
-    now_time = msg->header.stamp.toSec();
-    frame_id = msg->header.frame_id;
+double Tracker::updateTimeAndGetDt(const std_msgs::Header& header){
+    now_time = header.stamp.toSec();
+    frame_id = header.frame_id;
 
     //dt用两帧图像时间戳相减，首帧dt=0
     double frame_dt = 0.0;
@@ -239,16 +256,40 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
         if(frame_dt < 0.0) frame_dt = 0.0;
     }
     last_time_ = now_time;
+    return frame_dt;
+   }
 
+
+
+
+
+
+bool Tracker::posecallback(const ft_detector::all::ConstPtr& msg, size_t index, cv::Point3f& out){
+
+    if(index >= msg->armors.size())
+    return false;
+
+    out.x = msg->armors[index].Pose.position.x;
+    out.y = msg->armors[index].Pose.position.y;
+    out.z = msg->armors[index].Pose.position.z;
+    return true;
+}
+
+
+
+
+//拿
+void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
+
+    double frame_dt = updateTimeAndGetDt(msg->header);
+    
     //有装甲板
     bool has_measurement = !msg->armors.empty();
     cv::Point3f pos_msg(0.f,0.f,0.f);
 
 
     if(has_measurement){
-        pos_msg.x = msg->armors[0].Pose.position.x;
-        pos_msg.y = msg->armors[0].Pose.position.y;
-        pos_msg.z = msg->armors[0].Pose.position.z;
+        posecallback(msg,0,pos_msg);
     }
     else{
         ROS_WARN_THROTTLE(1.0,"漏检，纯预测");
@@ -284,6 +325,7 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
         tracking = true;
         last_obs_time_ = now_time;
 
+
         //观测
         geometry_msgs::Point p;
         p.x = pos_msg.x; 
@@ -309,7 +351,7 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
         //建议：
         //画观测点初始位置
         visualization_msgs::Marker line_measurements_Marker;
-        line_measurements_Marker.header.stamp = ros::Time::now();
+        line_measurements_Marker.header.stamp = msg->header.stamp;
         line_measurements_Marker.header.frame_id = msg->header.frame_id;
         line_measurements_Marker.ns = "measurements";
         line_measurements_Marker.id = 1;
@@ -338,10 +380,10 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
 
         //画预测点初始位置
         visualization_msgs::Marker line_prediction_Marker;
-        line_prediction_Marker.header.stamp = ros::Time::now();
+        line_prediction_Marker.header.stamp = msg->header.stamp;
         line_prediction_Marker.header.frame_id = msg->header.frame_id;
         line_prediction_Marker.ns = "predictions";
-        line_prediction_Marker.id = 4;
+        line_prediction_Marker.id = 44;
         line_prediction_Marker.type = visualization_msgs::Marker::LINE_STRIP;
         line_prediction_Marker.action = visualization_msgs::Marker::ADD;
         line_prediction_Marker.scale.x = 0.02;
@@ -391,11 +433,13 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
             p.z = pos_msg.z;
             measurements.push_back(p);
 
+
             if(measurements.size() > MAX_TRAIL) measurements.erase(measurements.begin());
 
             cv::Point3f vel(0.f,0.f,0.f);
             cv::Point3f pos_predict(pos_msg.x + vel.x*T, pos_msg.y + vel.y*T, pos_msg.z + vel.z*T);
 
+            //
             ft_tracker::track tmsg;
             tmsg.header = msg->header;
             tmsg.id = track_id_;
@@ -454,24 +498,49 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
         pos_filtered.y + vel_filtered.y*(float)T,
         pos_filtered.z + vel_filtered.z*(float)T);
 
-    //发布/ft/track
+
+    last_pos_predict_ = pos_predict;
+    last_vel_filtered_ = vel_filtered;
+    last_pos_filtered_ = pos_filtered;
+
+    Tracker::publish(msg->header);
+
+}
+
+
+
+
+void Tracker::publish(const std_msgs::Header& header){
+     //发布/ft/track
     ft_tracker::track tmsg;
-    tmsg.header = msg->header;
+    tmsg.header = header;
+    //
+
     tmsg.id = track_id_;
     tmsg.tracking = tracking;
-    tmsg.position.x = pos_filtered.x;
-    tmsg.position.y = pos_filtered.y;
-    tmsg.position.z = pos_filtered.z;
-    tmsg.velocity.x = vel_filtered.x;
-    tmsg.velocity.y = vel_filtered.y;
-    tmsg.velocity.z = vel_filtered.z;
+    tmsg.position.x = last_pos_filtered_.x;
+    tmsg.position.y = last_pos_filtered_.y;
+    tmsg.position.z = last_pos_filtered_.z;
+    tmsg.velocity.x = last_vel_filtered_.x;
+    tmsg.velocity.y = last_vel_filtered_.y;
+    tmsg.velocity.z = last_vel_filtered_.z;
     track_pub.publish(tmsg);
 
 
+   Tracker::publishMarker(header);
+
+}
+
+
+
+
+
+void Tracker::publishMarker(const std_msgs::Header& header){
+
     //Marker观测线
     visualization_msgs::Marker line_measurements_Marker;
-    line_measurements_Marker.header.stamp = ros::Time::now();
-    line_measurements_Marker.header.frame_id = msg->header.frame_id;
+    line_measurements_Marker.header.stamp = header.stamp;
+    line_measurements_Marker.header.frame_id = header.frame_id;
     line_measurements_Marker.ns = "measurements";
     line_measurements_Marker.id = 2;
     line_measurements_Marker.type = visualization_msgs::Marker::LINE_STRIP;
@@ -488,15 +557,15 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
 
 
     geometry_msgs::Point b;
-    b.x = pos_predict.x; b.y = pos_predict.y; b.z = pos_predict.z;
+    b.x = last_pos_predict_.x; b.y = last_pos_predict_.y; b.z = last_pos_predict_.z;
     predictions.push_back(b);
     if(predictions.size() > MAX_TRAIL) predictions.erase(predictions.begin());
 
 
     //预测线条
     visualization_msgs::Marker line_prediction_Marker;
-    line_prediction_Marker.header.stamp = ros::Time::now();
-    line_prediction_Marker.header.frame_id = msg->header.frame_id;
+    line_prediction_Marker.header.stamp = header.stamp;
+    line_prediction_Marker.header.frame_id = header.frame_id;
     line_prediction_Marker.ns = "predictions";
     line_prediction_Marker.id = 4;
     line_prediction_Marker.type = visualization_msgs::Marker::LINE_STRIP;
@@ -520,15 +589,15 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
 
     //球
     visualization_msgs::Marker point_prediction_Marker;
-    point_prediction_Marker.header.stamp = ros::Time::now();
-    point_prediction_Marker.header.frame_id = msg->header.frame_id;
+    point_prediction_Marker.header.stamp = header.stamp;
+    point_prediction_Marker.header.frame_id = header.frame_id;
     point_prediction_Marker.ns = "predict_point";
     point_prediction_Marker.id = 3;
     point_prediction_Marker.type = visualization_msgs::Marker::SPHERE;
     point_prediction_Marker.action = visualization_msgs::Marker::ADD;
-    point_prediction_Marker.pose.position.x = pos_predict.x;
-    point_prediction_Marker.pose.position.y = pos_predict.y;
-    point_prediction_Marker.pose.position.z = pos_predict.z;
+    point_prediction_Marker.pose.position.x = last_pos_predict_.x;
+    point_prediction_Marker.pose.position.y = last_pos_predict_.y;
+    point_prediction_Marker.pose.position.z = last_pos_predict_.z;
     point_prediction_Marker.pose.orientation.w = 1.0;
     point_prediction_Marker.scale.x = 0.05;
     point_prediction_Marker.scale.y = 0.05;
@@ -541,6 +610,17 @@ void Tracker::msgcallback(const ft_detector::all::ConstPtr& msg){
     point_prediction_Marker.color.a = 1.0;
     ft_pub.publish(point_prediction_Marker);
 }
+
+
+
+
+
+
+
+
+
+
+
 
 
 //死机
@@ -611,8 +691,12 @@ int main(int argc,char **argv){
     setlocale(LC_CTYPE,"zh_CN.utf8");
     ros::init(argc,argv,"ft_tracker_node");
     ros::NodeHandle nh;
+    ros::NodeHandle nh_;
 
-    Tracker ic(nh);
+    Tracker base(nh);
+    //启动两个跟踪器
+    ekf_test02 rot(nh_);
+    
     ros::spin();
 
     return 0;

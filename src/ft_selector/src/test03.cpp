@@ -156,7 +156,7 @@ public:
     Light_Height_large = det["Light_Height_large"].as<double>();
         
      nh_.param<std::string>("ft_S_sub",ft_S_topic,"/hk_camera/image_raw");
-     nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/detection_test");
+     nh_.param<std::string>("ft_P_pub",ft_P_topic,"/ft/debug/image");
      nh_.param<std::string>("ft_ros_pub",ft_ros_topic,"/ft/detection");
      nh_.param<std::string>("info_topic", info_topic, "/hk_camera/camera_info");
      nh_.param<std::string>("ft_tracker_sub",ft_tracker_topic,"/ft/track");
@@ -677,8 +677,6 @@ void Selecter::mainCallback(const sensor_msgs::ImageConstPtr& msg){
     ft_ros_pub.publish(all_msg);
 
     main_stamp_last = main_stamp_now;
-
-
 }
 
 

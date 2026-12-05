@@ -62,6 +62,8 @@ find_package(yaml-cpp REQUIRED)
 add_message_files(
    FILES
    track.msg
+   target.msg
+  
  )
 
 ## Generate services in the 'srv' folder
@@ -158,7 +160,8 @@ include_directories(
 ## Declare a C++ executable
 ## With catkin_make all packages are built within a single CMake context
 ## The recommended prefix ensures that target names across packages don't collide
-add_executable(test02 src/test02.cpp)
+add_executable(test02 src/test02.cpp
+                      src/test04.cpp)
 add_dependencies(test02 ${PROJECT_NAME}_gencfg)
 add_dependencies(test02 ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
